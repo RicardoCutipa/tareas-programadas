@@ -1,4 +1,4 @@
-"""Tarea programada: intenta crear la instancia si aun no existe.
+﻿"""Tarea programada: intenta crear la instancia si aun no existe.
 
 Lee todo de variables de entorno (secrets del repo). No imprime IDs, IPs
 ni nombres de red, porque los logs del repo son publicos.
@@ -28,10 +28,10 @@ def salida(nombre, valor):
 
 def main():
     config = {
-        "user": os.environ["OCI_USER"],
-        "fingerprint": os.environ["OCI_FINGERPRINT"],
-        "tenancy": os.environ["OCI_TENANCY"],
-        "region": os.environ["OCI_REGION"],
+        "user": os.environ["OCI_USER"].strip(),
+        "fingerprint": os.environ["OCI_FINGERPRINT"].strip(),
+        "tenancy": os.environ["OCI_TENANCY"].strip(),
+        "region": os.environ["OCI_REGION"].strip(),
         "key_content": os.environ["OCI_KEY"],
     }
     oci.config.validate_config(config)
