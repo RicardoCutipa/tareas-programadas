@@ -1,4 +1,4 @@
-﻿"""Tarea programada: intenta crear la instancia si aun no existe.
+"""Tarea programada: intenta crear la instancia si aun no existe.
 
 Lee todo de variables de entorno (secrets del repo). No imprime IDs, IPs
 ni nombres de red, porque los logs del repo son publicos.
@@ -11,7 +11,7 @@ import oci
 
 NOMBRE = "polybot"
 FORMA = "VM.Standard.A1.Flex"
-INTENTOS = int(os.environ.get("INTENTOS", "2"))
+MINUTOS = float(os.environ.get("MINUTOS") or "60")
 ESPERA = int(os.environ.get("ESPERA", "120"))
 
 
@@ -24,6 +24,15 @@ def salida(nombre, valor):
     if ruta:
         with open(ruta, "a") as f:
             f.write(f"{nombre}={valor}\n")
+
+
+def ya_existe(compute, tenancy):
+    for inst in compute.list_instances(tenancy, display_name=NOMBRE).data:
+        if inst.lifecycle_state not in ("TERMINATED", "TERMINATING"):
+            log(f"Ya existe ({inst.lifecycle_state}). Nada que hacer.")
+            salida("lista", "si")
+            return True
+    return False
 
 
 def main():
@@ -40,11 +49,8 @@ def main():
     identity = oci.identity.IdentityClient(config)
     tenancy = config["tenancy"]
 
-    for inst in compute.list_instances(tenancy, display_name=NOMBRE).data:
-        if inst.lifecycle_state not in ("TERMINATED", "TERMINATING"):
-            log(f"Ya existe ({inst.lifecycle_state}). Nada que hacer.")
-            salida("lista", "si")
-            return
+    if ya_existe(compute, tenancy):
+        return
 
     ad = identity.list_availability_domains(tenancy).data[0].name
     subred = None
@@ -82,28 +88,40 @@ def main():
         metadata={"ssh_authorized_keys": os.environ["SSH_PUB"].strip()},
     )
 
-    for n in range(1, INTENTOS + 1):
+    fin = time.monotonic() + MINUTOS * 60
+    n = 0
+    revisar = False
+    while True:
+        n += 1
+        espera = ESPERA
         try:
+            # Tras un corte de red el pedido pudo haber entrado: no duplicar.
+            if revisar and ya_existe(compute, tenancy):
+                return
+            revisar = False
             compute.launch_instance(detalles)
+            log(f"Intento {n}: CREADA.")
+            salida("lista", "si")
+            return
         except oci.exceptions.ServiceError as e:
             if e.status == 429:
-                log(f"Intento {n}: limite de pedidos (429). Termino esta corrida.")
-                return
-            if e.status in (500, 503) or "capacity" in (e.message or "").lower():
+                espera = ESPERA * 2
+                log(f"Intento {n}: limite de pedidos (429).")
+            elif "capacity" in (e.message or "").lower():
                 log(f"Intento {n}: sin capacidad ({e.status}).")
-                if n < INTENTOS:
-                    time.sleep(ESPERA)
-                continue
-            log(f"Intento {n}: error {e.status} {e.code}.")
-            sys.exit(1)
+            elif e.status >= 500:
+                revisar = True
+                log(f"Intento {n}: error temporal del servicio ({e.status}).")
+            else:
+                log(f"Intento {n}: error {e.status} {e.code}.")
+                sys.exit(1)
         except Exception as e:  # red, etc.
+            revisar = True
             log(f"Intento {n}: fallo de conexion ({type(e).__name__}).")
-            if n < INTENTOS:
-                time.sleep(ESPERA)
-            continue
-        log(f"Intento {n}: CREADA.")
-        salida("lista", "si")
-        return
+        if time.monotonic() + espera > fin:
+            log(f"Fin de la corrida: {n} intentos.")
+            return
+        time.sleep(espera)
 
 
 if __name__ == "__main__":

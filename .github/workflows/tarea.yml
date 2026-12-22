@@ -2,8 +2,12 @@ name: tarea
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      minutos:
+        description: "Duracion en minutos"
+        default: "60"
 
 permissions:
   actions: write
@@ -16,7 +20,7 @@ concurrency:
 jobs:
   correr:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,6 +31,7 @@ jobs:
       - id: t
         run: python tarea.py
         env:
+          MINUTOS: ${{ inputs.minutos }}
           OCI_USER: ${{ secrets.OCI_USER }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
           OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
