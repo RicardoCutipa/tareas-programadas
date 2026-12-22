@@ -9,6 +9,8 @@ import time
 
 import oci
 
+import aviso
+
 NOMBRE = "polybot"
 FORMA = "VM.Standard.A1.Flex"
 MINUTOS = float(os.environ.get("MINUTOS") or "60")
@@ -31,8 +33,26 @@ def ya_existe(compute, tenancy):
         if inst.lifecycle_state not in ("TERMINATED", "TERMINATING"):
             log(f"Ya existe ({inst.lifecycle_state}). Nada que hacer.")
             salida("lista", "si")
+            aviso.enviar("✅ La VM ya existe. Dejo de intentar.")
             return True
     return False
+
+
+def avisar_creada(compute, network, tenancy, inst_id):
+    """Espera hasta 10 min a que arranque y manda la IP solo por Telegram."""
+    aviso.enviar("✅ ¡VM creada! Está arrancando; en unos minutos te mando la IP.")
+    for _ in range(40):
+        try:
+            if compute.get_instance(inst_id).data.lifecycle_state == "RUNNING":
+                for att in compute.list_vnic_attachments(tenancy, instance_id=inst_id).data:
+                    ip = network.get_vnic(att.vnic_id).data.public_ip
+                    if ip:
+                        aviso.enviar(f"🟢 La VM está encendida.\nIP: {ip}")
+                        return
+        except Exception as e:
+            log(f"Esperando arranque ({type(e).__name__}).")
+        time.sleep(15)
+    aviso.enviar("⚠️ La VM se creó, pero no pude leer la IP. Revísala en la consola.")
 
 
 def main():
@@ -99,9 +119,10 @@ def main():
             if revisar and ya_existe(compute, tenancy):
                 return
             revisar = False
-            compute.launch_instance(detalles)
+            inst = compute.launch_instance(detalles).data
             log(f"Intento {n}: CREADA.")
             salida("lista", "si")
+            avisar_creada(compute, network, tenancy, inst.id)
             return
         except oci.exceptions.ServiceError as e:
             if e.status == 429:
